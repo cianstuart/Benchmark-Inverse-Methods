@@ -20,11 +20,11 @@ class MCMC_Solver:
     beta = 1 represents the true posterior distribution, 
     while beta < 1 represents tempered distributions.
     '''
-    def __init__(self, params, noise_std=0.01, beta_min=0.0001, seed=42):
+    def __init__(self, params, n_chains=12, noise_std=0.01, beta_min=0.0001, seed=42):
         self.model = ForwardSolver(params)
         self.N_SOURCE = params.N_SOURCE
         self.SOURCE_DIM = params.SOURCE_DIM
-        self.N_CHAINS = self.N_SOURCE * self.SOURCE_DIM  # Number of chains for parallel tempering = number of parameters
+        self.N_CHAINS = n_chains  # Number of chains for parallel tempering 
         self.NOISE_STD = noise_std
         self.BETA_MIN = beta_min
         self.betas = np.geomspace(1, self.BETA_MIN, self.N_CHAINS)  # Geometrically spaced beta values for parallel tempering (1 --> beta_min)

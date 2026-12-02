@@ -22,6 +22,6 @@ python -m forward_model.test_forward_solver
 Run the MCMC inverse solver test with:
 
 ```bash
-python -m pytest -s -q inverse_model_tests/test_MCMC_solver.py
+python -m pytest -s -q MCMC_MH/test_MCMC_solver.py
 ```
 <img width="1200" height="500" alt="image" src="https://github.com/user-attachments/assets/d52aee86-6e72-43d5-9d74-75a6ecfe4f71" />

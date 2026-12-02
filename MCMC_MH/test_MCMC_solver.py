@@ -8,7 +8,7 @@ from skimage.metrics import structural_similarity as ssim
 
 import parameters as params
 from forward_model.forward_solver import ForwardSolver
-from inverse_model.MCMC_solver import MCMC_Solver
+from MCMC_MH.MCMC_solver import MCMC_Solver
 from unittest.mock import patch
 
 def test_MCMC():
