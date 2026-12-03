@@ -3,7 +3,7 @@ Plot MCMC summary metrics.
 
 Encoding:
   - Colour: number of chains (n_chains)
-  - X-axis: n_iter
+  - X-axis: number of forward solver calls (calls)
   - Y-axis: metric value
 Creates three PNG files per noise level:
   1. SSIM vs iterations (with ±1 SD error bars)
@@ -38,52 +38,41 @@ def plot_metric(data, metric, ylabel, title, output_path, error_col=None):
 
     
     for chain in chains:
-        # Select the subset of data for this number of chains and sort by n_iter
-        subset = data[
-            data["n_chains"] == chain
-        ].sort_values("n_iter")
+        # Select the subset of data for this number of chains and sort by calls
+        subset = data[data["n_chains"] == chain].sort_values("calls")
 
         if subset.empty:
             continue
 
-        x = subset["n_iter"].to_numpy()
+        x = subset["calls"].to_numpy()
         y = subset[metric].to_numpy()
         colour = chain_colours[chain]
 
         # Add error bars if the error column is provided and exists in the DataFrame
         if error_col and error_col in subset.columns:
-            yerr = subset[error_col].fillna(0).to_numpy()
+            sd = subset[error_col].fillna(0).to_numpy()
+            lo, hi = y - sd, y + sd
+            
+            if metric == "ssim":
+                hi = np.minimum(hi, 1.0)      # SSIM cannot exceed 1
 
-            ax.errorbar(
-                x, y, yerr=yerr,
-                color=colour,
-                linestyle="-",
-                marker="o",
-                linewidth=1.8,
-                markersize=6,
-                capsize=3,
-                elinewidth=1,
-            )
+            ax.plot(x, y, color=colour, linestyle="-", marker="o",linewidth=1.8, markersize=5)
+            ax.fill_between(x, lo, hi, color=colour, alpha=0.10, linewidth=0)
         else:
-            ax.plot(
-                x, y,
-                color=colour,
-                linestyle="-",
-                marker="o",
-                linewidth=1.8,
-                markersize=6,
-            )
+            ax.plot(x, y, color=colour, linestyle="-", marker="o",linewidth=1.8, markersize=5)
 
     ax.set_xscale("log")
-    ax.set_xticks(sorted(data["n_iter"].unique()))
-    ax.set_xticklabels([str(v) for v in sorted(data["n_iter"].unique())])
 
-    ax.set_xlabel("Number of iterations")
+    # ll_gap has large values which distorts the plot
+    if metric == "ll_gap":
+        ax.set_yscale("symlog", linthresh=100)
+    
+    ax.set_xlabel("Number of forward solver calls (calls)")
     ax.set_ylabel(ylabel)
     ax.set_title(title)
     ax.grid(True, which="major", alpha=0.3)
 
-    # Legend only for number of chains.
+    # Legend for number of chains.
     chain_handles = [
         Line2D(
             [0], [0],
@@ -102,22 +91,14 @@ def plot_metric(data, metric, ylabel, title, output_path, error_col=None):
         frameon=True
     )
 
-    # Zoom y-axis to focus on chains other than chain=1 as this chain distorts
-    zoom_df = data[data["n_chains"] != 1]
-
-    if not zoom_df.empty:
-        if error_col and error_col in zoom_df.columns:
-            lower = (zoom_df[metric] - zoom_df[error_col].fillna(0)).min()
-            upper = (zoom_df[metric] + zoom_df[error_col].fillna(0)).max()
-        else:
-            lower = zoom_df[metric].min()
-            upper = zoom_df[metric].max()
-
-        # Add 10% padding
-        padding = (upper - lower) * 0.1
-
-        ax.set_ylim(lower - padding, upper + padding)
-
+    # For the SSIM plot disregard chain = 1
+    if metric == "ssim":
+        multi = data[data["n_chains"] != 1]["ssim"]
+        lo = multi.min()
+        pad = (1.0 - lo) * 0.3
+        ax.set_ylim(lo - pad, 1.0 + 0.1 * pad)
+        ax.text(0.02, 0.04, "1-chain curve continues below the axis",transform=ax.transAxes, fontsize=8, alpha=0.7)
+   
     fig.tight_layout()
     fig.savefig(output_path, dpi=300, bbox_inches="tight")
     plt.close(fig)
@@ -153,8 +134,9 @@ def main():
     # Check that the required columns are present in the DataFrame
     required = {
         "n_chains", "n_iter", "beta_min",
-        "ssim", "rmse", "ll_gap",
+        "ssim", "rmse", "ll_gap", "calls",
     }
+
     missing = required.difference(df.columns)
     if missing:
         raise ValueError(f"CSV is missing required columns: {sorted(missing)}")
@@ -164,7 +146,9 @@ def main():
         "ssim": "mean",
         "rmse": "mean",
         "ll_gap": "mean",
+        "calls": "mean",
     }
+
     if "ssim_sd" in df.columns:
         agg["ssim_sd"] = "mean"
     if "rmse_sd" in df.columns:
@@ -185,20 +169,20 @@ def main():
 
         plot_metric(
             subset, "ssim", "Mean SSIM",
-            f"SSIM vs iterations{'' if noise is None else f' (noise = {noise:g})'}",
-            out_dir / f"ssim_vs_iterations{noise_tag}.png",
+            f"SSIM vs forward solver calls{'' if noise is None else f' (noise = {noise:g})'}",
+            out_dir / f"ssim_vs_calls{noise_tag}.png",
             error_col="ssim_sd",
         )
         plot_metric(
             subset, "rmse", "Mean source RMSE",
-            f"Source RMSE vs iterations{'' if noise is None else f' (noise = {noise:g})'}",
-            out_dir / f"rmse_vs_iterations{noise_tag}.png",
+            f"Source RMSE vs forward solver calls{'' if noise is None else f' (noise = {noise:g})'}",
+            out_dir / f"rmse_vs_calls{noise_tag}.png",
             error_col="rmse_sd",
         )
         plot_metric(
             subset, "ll_gap", "Mean log-likelihood gap",
-            f"Log-likelihood gap vs iterations{'' if noise is None else f' (noise = {noise:g})'}",
-            out_dir / f"ll_gap_vs_iterations{noise_tag}.png",
+            f"Log-likelihood gap vs forward solver calls{'' if noise is None else f' (noise = {noise:g})'}",
+            out_dir / f"ll_gap_vs_calls{noise_tag}.png",
         )
 
     print(f"Plots saved to: {out_dir.resolve()}")
