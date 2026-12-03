@@ -21,7 +21,7 @@ N_JOBS = int(os.environ.get("MCMC_JOBS", max(1, (os.cpu_count() or 2) - 1)))
 if FULL:
     GRID = dict(
         n_chains=[1, 2, 4, 8, 12],
-        n_iter=[1000, 2500, 5000, 10000],
+        n_iter=[1000, 2500, 5000, 10000, 20000],
         beta_min=[1e-4, 1e-3, 1e-2],
         noise=[0.01],
         config=list(range(5)),
@@ -40,7 +40,7 @@ tag = "" if FULL else "_temp"
 CSV_PATH = DATA_DIR / f"mcmc_test1_results{tag}.csv"
 SUMMARY_PATH = DATA_DIR / f"mcmc_test1_summary{tag}.csv"
 
-THIN, SWAP_FREQ = 1, 10 
+THIN, SWAP_FREQ = 1, 10 # Disregard thinning due low iteration runs
 
 
 def match_sources(src, ref):
