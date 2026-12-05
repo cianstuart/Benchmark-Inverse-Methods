@@ -11,7 +11,7 @@ Creates three PNG files per noise level:
   3. Log-likelihood gap vs iterations
 
 
-    python plot_mcmc_summary.py path/to/mcmc_test1_summary.csv --outdir figures
+    python MCMC_MH/MCMC_plotter.py data/mcmc_test1_summary.csv --outdir visual/MCMC/{beta_min}
 """
 
 from pathlib import Path
