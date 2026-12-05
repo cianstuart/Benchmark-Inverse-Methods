@@ -13,6 +13,11 @@ from itertools import permutations
 import parameters as params
 from MCMC_MH.MCMC_solver import MCMC_Solver
 
+# Do a test run with "MCMC_JOBS=12 OMP_NUM_THREADS=1 python -m pytest -s -q MCMC_MH/MCMC_benchmark.py"
+# Do a full run with "MCMC_FULL=1 MCMC_JOBS=12 OMP_NUM_THREADS=1 python -m pytest -s -q MCMC_MH/MCMC_benchmark.py"
+# and optionally open a tmux window: "tmux new -s mcmc", monitor CPU usage with "top" and check memory usage with "free -h".
+
+
 # Test if the code works on a small grid if FULL=False, else run a full hyperparameter sweep and save results to CSV.
 FULL = os.environ.get("MCMC_FULL") == "1"
 # Parallel jobs: use all but one CPU by default, or the value of MCMC_JOBS if set in the environment.
@@ -24,8 +29,8 @@ if FULL:
         n_iter=[1000, 2500, 5000, 10000, 20000],
         beta_min=[1e-4, 1e-3, 1e-2],
         noise=[0.01],
-        config=list(range(5)),
-        seed=[0, 1, 2],
+        config=list(range(10)),
+        seed=[0, 1, 2, 3],
     )
 else:
     GRID = dict(n_chains=[1, 4], n_iter=[500], beta_min=[1e-4, 1e-2],
@@ -41,6 +46,7 @@ CSV_PATH = DATA_DIR / f"mcmc_test1_results{tag}.csv"
 SUMMARY_PATH = DATA_DIR / f"mcmc_test1_summary{tag}.csv"
 
 THIN, SWAP_FREQ = 1, 10 # Disregard thinning due low iteration runs
+SUCCESS_CRITERIA_GAP = -10.0 # We consider a run successful if the gap > -10.0, this will be uses to calculate the succes rate of each hyperparameter combination.
 
 
 def match_sources(src, ref):
@@ -88,10 +94,10 @@ def run_single(spec):
     matched_best = match_sources(best_sources, true_sources)
     rmse = float(np.sqrt(np.mean((matched_best - true_sources) ** 2)))
 
-    # Check the converge of logL
-    # at the true parameters E[loglik] = -0.5 * N * (noise / sigma)^2
-    expected_ll = -0.5 * obs_field.size * (noise / sigma) ** 2
+    # Check the converge of logL by checking the gap between max logL and true logL 
     max_ll = float(res.log_likelihoods[idx_best])
+    true_ll = float(solver.log_likelihood(true_sources.reshape(-1), obs_field))
+    true_ll_gap = max_ll - true_ll
 
     row = {
         **{k: spec[k] for k in KEY_COLS},
@@ -99,8 +105,8 @@ def run_single(spec):
         "ssim": float(score),
         "rmse_sources": rmse,
         "max_loglik": max_ll,
-        "expected_ll": expected_ll,
-        "ll_gap": max_ll - expected_ll,
+        "true_ll": true_ll,
+        "ll_gap": true_ll_gap,
         "final_loglik": float(res.log_likelihoods[-1]),
         "acc_rate_beta1": float(res.acceptance_rates[0]),
         "acc_rate_min": float(res.acceptance_rates.min()),
@@ -133,13 +139,20 @@ def run_sweep(csv_path=CSV_PATH):
 
 def summarise(df):
     group = ["noise", "n_chains", "n_iter", "beta_min"]
+    df = df.assign(success=df["ll_gap"] > SUCCESS_CRITERIA_GAP)
+
     seed_spread = (df.groupby(group + ["config"])["max_loglik"].std()
                      .groupby(group).mean().rename("loglik_seed_std"))
+    
     summary = (df.groupby(group)
                  .agg(calls=("solver_calls", "mean"),
                       ssim=("ssim", "mean"), ssim_sd=("ssim", "std"),
                       rmse=("rmse_sources", "mean"), rmse_sd=("rmse_sources", "std"),
-                      ll_gap=("ll_gap", "mean"),
+                      true_ll=("true_ll", "mean"),
+                      ll_gap=("ll_gap", "median"),
+                      success_rate=("success", "mean"),
+                      n_runs=("success", "size"),      # total runs in the group
+                      n_success=("success", "sum"),    # runs with gap > -10
                       acc_b1=("acc_rate_beta1", "mean"),
                       swap=("swap_rate", "mean"))
                  .join(seed_spread)
@@ -154,5 +167,6 @@ def test_hyperparameter_sweep():
     print(summary.to_string(index=False, float_format=lambda x: f"{x:.4g}"))
     summary.to_csv(SUMMARY_PATH, index=False)
 
+
     assert len(df) >= 1
-    assert np.isfinite(df[["ssim", "rmse_sources", "max_loglik"]].to_numpy()).all()
+    assert np.isfinite(df[["ssim", "rmse_sources", "max_loglik", "true_ll", "ll_gap"]].to_numpy()).all()
