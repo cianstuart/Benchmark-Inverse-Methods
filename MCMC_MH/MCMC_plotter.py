@@ -145,7 +145,7 @@ def main():
     agg = {
         "ssim": "mean",
         "rmse": "mean",
-        "ll_gap": "mean",
+        "ll_gap": "median",
         "calls": "mean",
     }
 
@@ -180,9 +180,14 @@ def main():
             error_col="rmse_sd",
         )
         plot_metric(
-            subset, "ll_gap", "Mean log-likelihood gap",
+            subset, "ll_gap", "Median log-likelihood gap",
             f"Log-likelihood gap vs forward solver calls{'' if noise is None else f' (noise = {noise:g})'}",
             out_dir / f"ll_gap_vs_calls{noise_tag}.png",
+        )
+        plot_metric(
+            subset, "success_rate", "Success rate",
+            f"Success rate vs forward solver calls{'' if noise is None else f' (noise = {noise:g})'}",
+            out_dir / f"success_rate_vs_calls{noise_tag}.png",
         )
 
     print(f"Plots saved to: {out_dir.resolve()}")
