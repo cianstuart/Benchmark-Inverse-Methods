@@ -147,6 +147,7 @@ def main():
         "rmse": "mean",
         "ll_gap": "median",
         "calls": "mean",
+        "success_rate": "mean"
     }
 
     if "ssim_sd" in df.columns:
