@@ -137,6 +137,20 @@ def run_sweep(csv_path=CSV_PATH):
     return pd.read_csv(csv_path)
 
 
+# We want to show the spread of the metric across runs using IQR. The certainty of the success rate is shown using the Wilson score interval, which stays inside [0, 1] even at k=0 or k=n.
+def wilson_ci(k, n, z=1.96):
+    "Wilson score interval for a proportion k/n. Stays inside [0, 1], also at k=0 or k=n."
+    k, n = np.asarray(k, float), np.asarray(n, float)
+    p = k / n
+    denom = 1 + z**2 / n
+    centre = (p + z**2 / (2 * n)) / denom
+    half = z * np.sqrt(p * (1 - p) / n + z**2 / (4 * n**2)) / denom
+    return centre - half, centre + half
+
+
+def q25(x): return x.quantile(0.25)
+def q75(x): return x.quantile(0.75)
+
 def summarise(df):
     group = ["noise", "n_chains", "n_iter", "beta_min"]
     df = df.assign(success=df["ll_gap"] > SUCCESS_CRITERIA_GAP)
@@ -146,10 +160,12 @@ def summarise(df):
     
     summary = (df.groupby(group)
                  .agg(calls=("solver_calls", "mean"),
-                      ssim=("ssim", "mean"), ssim_sd=("ssim", "std"),
-                      rmse=("rmse_sources", "mean"), rmse_sd=("rmse_sources", "std"),
+                      
+                      ssim=("ssim", "median"), ssim_q25=("ssim", q25), ssim_q75=("ssim", q75), 
+                      rmse=("rmse_sources", "median"), rmse_q25=("rmse_sources", q25), rmse_q75=("rmse_sources", q75),
+                      ll_gap=("ll_gap", "median"), ll_gap_q25=("ll_gap", q25), ll_gap_q75=("ll_gap", q75),
+                      
                       true_ll=("true_ll", "mean"),
-                      ll_gap=("ll_gap", "median"),
                       success_rate=("success", "mean"),
                       n_runs=("success", "size"),      # total runs in the group
                       n_success=("success", "sum"),    # runs with gap > -10
@@ -157,6 +173,10 @@ def summarise(df):
                       swap=("swap_rate", "mean"))
                  .join(seed_spread)
                  .reset_index())
+
+    # Wilson interval assumes independent runs. We uses different seeds on the same configs
+    # so runs are not independent. In reality, the interval is likely wider.
+    summary["success_ci_low"], summary["success_ci_high"] = wilson_ci(summary["n_success"], summary["n_runs"])
     return summary
 
 

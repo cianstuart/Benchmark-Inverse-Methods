@@ -5,10 +5,11 @@ Encoding:
   - Colour: number of chains (n_chains)
   - X-axis: number of forward solver calls (calls)
   - Y-axis: metric value
-Creates three PNG files per noise level:
-  1. SSIM vs iterations (with ±1 SD error bars)
-  2. Source RMSE vs iterations (with ±1 SD error bars)
-  3. Log-likelihood gap vs iterations
+Creates four PNG files per noise level:
+  1. SSIM vs calls (with ±1 SD error bars)
+  2. Source RMSE vs calls (with ±1 SD error bars)
+  3. Log-likelihood gap vs calls 
+  4. Success rate vs calls
 
 
     python MCMC_MH/MCMC_plotter.py MCMC_MH/data/mcmc_test1_summary.csv --outdir visual/MCMC
@@ -22,9 +23,9 @@ import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 
 def plot_metric_by_beta(
-    data, metric, ylabel, title, output_path, error_col=None
+    data, metric, ylabel, title, output_path, lo_col=None, hi_col=None
 ):
-    "Plot one metric across all beta_min values."
+    'Plot one metric across all beta_min values.'
     # Sort the beta_min and n_chains values.
     betas = sorted(data["beta_min"].unique())
     chains = sorted(data["n_chains"].unique())
@@ -37,13 +38,7 @@ def plot_metric_by_beta(
     }
 
     # Create one subplot per beta_min value.
-    fig, axes = plt.subplots(
-        1, len(betas),
-        figsize=(15, 4.8),
-        sharex=True,
-        sharey=True,
-        squeeze=False
-    )
+    fig, axes = plt.subplots(1, len(betas), figsize=(15, 4.8), sharex=True, sharey=True, squeeze=False)
     axes = axes.ravel()
 
     for ax, beta in zip(axes, betas):
@@ -66,19 +61,12 @@ def plot_metric_by_beta(
             y = subset[metric].to_numpy()
             colour = chain_colours[chain]
 
-            # Add standard deviation bands if available
-            if error_col and error_col in subset.columns:
-
-                sd = subset[error_col].fillna(0).to_numpy()
-
-                lo = y - sd
-                hi = y + sd
-
-                if metric == "ssim":
-                    hi = np.minimum(hi, 1.0)
-
+            # Add the interval bands
+            if lo_col and hi_col and {lo_col, hi_col} <= set(subset.columns):
                 ax.fill_between(
-                    x, lo, hi,
+                    x,
+                    subset[lo_col].to_numpy(),
+                    subset[hi_col].to_numpy(),
                     color=colour,
                     alpha=0.12,
                     linewidth=0
@@ -98,6 +86,7 @@ def plot_metric_by_beta(
         # Log-likelihood gap has a large range of values.
         if metric == "ll_gap":
             ax.set_yscale("symlog", linthresh=100)
+            ax.axhline(-10, color="grey", linestyle="--", linewidth=1) # success threshold
 
         ax.set_title(
             rf"$\beta_{{\min}} = {beta:g}$",
@@ -135,6 +124,10 @@ def plot_metric_by_beta(
                 1.0 + 0.1 * pad
             )
 
+            for ax in axes:
+                ax.text(0.98, 0.03, "1-chain curve partly outside plot",
+                        transform=ax.transAxes, ha="right", va="bottom",
+                        fontsize=8, color="grey")
 
     # Create one legend
     handles = [
@@ -214,14 +207,11 @@ def main():
         raise ValueError("The CSV file contains no data.")
 
     required = {
-        "n_chains",
-        "n_iter",
-        "beta_min",
-        "ssim",
-        "rmse",
-        "ll_gap",
-        "success_rate",
-        "calls"
+        "n_chains", "n_iter", "beta_min", "calls",
+        "ssim", "ssim_q25", "ssim_q75",
+        "rmse", "rmse_q25", "rmse_q75",
+        "ll_gap", "ll_gap_q25", "ll_gap_q75",
+        "success_rate", "success_ci_low", "success_ci_high",
     }
 
     missing = required.difference(df.columns)
@@ -231,35 +221,11 @@ def main():
             f"CSV is missing required columns: {sorted(missing)}"
         )
 
-    # Aggregate metrics and statistics 
-    agg = {
-        "ssim": "mean",
-        "rmse": "mean",
-        "ll_gap": "median",
-        "calls": "mean",
-        "success_rate": "mean"
-    }
+    # Aggregate data
+    group_cols = (["noise"] if "noise" in df.columns else []) + ["n_chains", "beta_min", "n_iter"]
+    if df.duplicated(group_cols).any():
+        raise ValueError(f"Summary CSV has duplicate rows for {group_cols}.")
 
-    if "ssim_sd" in df.columns:
-        agg["ssim_sd"] = "mean"
-
-    if "rmse_sd" in df.columns:
-        agg["rmse_sd"] = "mean"
-
-    # Group by noise, number of chains, beta_min, and number of iterations.
-    group_cols = [
-        "n_chains",
-        "beta_min",
-        "n_iter"
-    ]
-
-    if "noise" in df.columns:
-        group_cols.insert(0, "noise")
-
-    df = df.groupby(
-        group_cols,
-        as_index=False
-    ).agg(agg)
 
     # Generate separate figures for each noise level
     noise_levels = (
@@ -270,57 +236,48 @@ def main():
 
     for noise in noise_levels:
 
-        subset = (
-            df if noise is None
-            else df[df["noise"] == noise]
-        )
-
-        noise_tag = (
-            "" if noise is None
-            else f"_noise_{noise:g}"
-        )
-
-        noise_title = (
-            "" if noise is None
-            else f" (noise = {noise:g})"
-        )
+        subset = df if noise is None else df[df["noise"] == noise]
+        noise_tag = "" if noise is None else f"_noise_{noise:g}"
+        noise_title = "" if noise is None else f" (noise = {noise:g})"
 
         # SSIM plot
         plot_metric_by_beta(
             subset,
             "ssim",
-            "Mean SSIM",
+            "SSIM (median, IQR over runs)",
             f"SSIM vs forward solver calls{noise_title}",
             out_dir / f"ssim_vs_calls{noise_tag}.png",
-            error_col="ssim_sd"
+            lo_col="ssim_q25", hi_col="ssim_q75"
         )
 
         # RMSE plot
         plot_metric_by_beta(
             subset,
             "rmse",
-            "Mean source RMSE",
+            "Source RMSE (median, IQR over runs)",
             f"Source RMSE vs forward solver calls{noise_title}",
             out_dir / f"rmse_vs_calls{noise_tag}.png",
-            error_col="rmse_sd"
+            lo_col="rmse_q25", hi_col="rmse_q75"
         )
 
         # logL gap plot
         plot_metric_by_beta(
             subset,
             "ll_gap",
-            "Median log-likelihood gap",
+            "Log-likelihood gap (median, IQR over runs)",
             f"Log-likelihood gap vs forward solver calls{noise_title}",
-            out_dir / f"ll_gap_vs_calls{noise_tag}.png"
+            out_dir / f"ll_gap_vs_calls{noise_tag}.png",
+            lo_col="ll_gap_q25", hi_col="ll_gap_q75"
         )
 
         # Success rate plot
         plot_metric_by_beta(
             subset,
             "success_rate",
-            "Success rate",
+            "Success rate (95% Wilson CI)",
             f"Success rate vs forward solver calls{noise_title}",
-            out_dir / f"success_rate_vs_calls{noise_tag}.png"
+            out_dir / f"success_rate_vs_calls{noise_tag}.png",
+            lo_col="success_ci_low", hi_col="success_ci_high"
         )
 
     print(f"Plots saved to: {out_dir.resolve()}")
