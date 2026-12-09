@@ -62,7 +62,7 @@ UPPER_BOUNDS = np.tile([1.0, 1.0, 1.0, 1.0], S)
 
 # benchmark sets
 PARAM_NAMES = ["x", "y", "sigma", "A"] # for per-parameter error
-KEY_COLS = ["method", "n_samples", "seed"] # determine unique rows
+KEY_COLS = ["method", "noise", "sample", "seed"] # determine unique configurations
 
 #
 "METHODS (append new methods here)"
@@ -73,8 +73,8 @@ class MCMC_MH_Method:
         self.n_chains, self.n_iter, self.beta_min, self.swap_freq = n_chains, n_iter, beta_min, swap_freq
 
     def solve(self, obs, model, seed, sigma):
-        solver = MCMC_Solver(model, obs, n_chains=self.n_chains, n_iter=self.n_iter,
-                             beta_min=self.beta_min, swap_freq=self.swap_freq, seed=seed)
+        solver = MCMC_Solver(params, n_chains=self.n_chains, noise_std=sigma,
+                             beta_min=self.beta_min, seed=seed)
         solver.model = model   # count forward solver calls
         result = solver.sample(obs, n_iter=self.n_iter, burn_in = self.n_iter//2, thin=1, swap_freq=self.swap_freq)
         theta_est = result.samples[int(np.argmax(result.log_likelihoods))]  # take the sample with the highest log-likelihood ~ MAP
@@ -129,7 +129,6 @@ def evaluate_estimation(theta_hat, true, clean, obs, model, sigma):
         "logL_true": float(loglik_true),
         "logL_hat": float(loglik_hat),
         "ll_gap": float(loglik_hat - loglik_true),
-        "success": int(loglik_hat - loglik_true > SUCCESS_GAP),
         "rmse": float(np.sqrt(np.mean(error**2))),
         "field_rmse": float(np.sqrt(np.mean((field_hat - clean)**2))),
         "field_ssim": float(ssim(clean, field_hat, data_range=clean.max() - clean.min())), # compare to the clean field
@@ -143,3 +142,116 @@ def evaluate_estimation(theta_hat, true, clean, obs, model, sigma):
         f"theta_hat_{i}": float(value) for i, value in enumerate(theta_hat)
     })
     return row
+
+#
+"RUN A SINGLE SOLVER ON A SINGLE SAMPLE"
+#
+def run_single(method_name, index, noise, seed):
+    sigma = max(noise, 0.01)  # make sure the solver doesn't use a sigma of 0.0, which would cause a divide by zero error in the log-likelihood
+    
+    raw_model = ForwardSolver(params)
+    true, clean_obs, noisy_obs = generate_observation(index, raw_model, noise) # generate an observation for this index
+
+    counting_model = CountingForwardSolver(raw_model)  # wrap the model to count forward calls
+    row = {"method": method_name, "sample": index, "seed": seed, "noise": noise} # state the configuration of this run
+
+    method_class, method_settings = METHODS[method_name]
+    method_solver = method_class(**method_settings) # instantiate the solver with its settings
+
+    # Run the solver with a try-except so that if it fails, we can still record the error and continue with the next sample
+    try:
+        start_time = time.perf_counter()
+        theta_hat = np.asarray(method_solver.solve(noisy_obs, counting_model, seed= 1500*seed + index, sigma=sigma))  # run the solver with different noise seed for each sample
+        end_time = time.perf_counter()
+        row["solver_time"] = float(end_time - start_time)
+        row["solver_calls"] = counting_model.n_calls
+        row.update(evaluate_estimation(theta_hat, true, clean_obs, noisy_obs, raw_model, sigma))  # evaluate the estimation and add to the row
+    except Exception as exc:
+        print(f"Run crashed: method={method_name} sample={index} seed={seed}: {exc!r}")
+        # Use the same keys so the CSV columns stay aligned and add a NaN in case of error.
+        nan_keys = (["solver_time", "solver_calls",
+                     "logL_true", "logL_hat", "ll_gap", "rmse", "field_rmse", "field_ssim"]
+                    + [f"rmse_{p}" for p in PARAM_NAMES]
+                    + [f"theta_hat_{i}" for i in range(S * D)])
+        row.update({k: np.nan for k in nan_keys})
+
+    return row
+
+#
+"RUN THE BENCHMARK SWEEP"
+#
+def run_benchmark(methods, n_samples, n_seeds, noise, jobs, csv_path):
+    csv_path.parent.mkdir(parents=True, exist_ok=True)  # create the data directory if it doesn't exist
+    done = set()
+    if csv_path.exists():
+        old = pd.read_csv(csv_path)
+        done = set(map(tuple, old[KEY_COLS].itertuples(index=False, name=None)))
+
+    # Collect the configurations that need to be run
+    todo = [(m, nz, i, s) for m in methods for nz in noise for i in range(n_samples) for s in range(n_seeds)
+            if (m, nz, i, s) not in done]
+    print(f"{len(todo)} runs to do, {len(done)} already done, {jobs} workers")
+
+    # Run the benchmark in parallel
+    gen = Parallel(n_jobs=jobs, return_as="generator_unordered")(
+        delayed(run_single)(m, i, nz, s) for m, nz, i, s in todo)
+    # Save the results to the CSV file as they come in
+    for k, row in enumerate(gen, 1):
+        pd.DataFrame([row]).to_csv(csv_path, mode="a", index=False,header=not csv_path.exists())
+        print(f"[{k}/{len(todo)}] method={row['method']} sample={row['sample']} "
+              f"noise={row['noise']:.3f} seed={row['seed']} "
+              f"solver_calls={row.get('solver_calls', 'N/A')} "
+              f"rmse={row.get('rmse', float('nan')):.4f} "
+              f"ll_gap={row.get('ll_gap', float('nan')):.1f}")
+
+#
+"SUMMARY"
+#
+# We want to show the spread of the metric across runs using IQR. The certainty of the success rate is shown using the Wilson score interval, which stays inside [0, 1] even at k=0 or k=n.
+def wilson_ci(k, n, z=1.96):
+    "Wilson score interval for a proportion k/n. Stays inside [0, 1], also at k=0 or k=n."
+    k, n = np.asarray(k, float), np.asarray(n, float)
+    p = k / n
+    denom = 1 + z**2 / n
+    centre = (p + z**2 / (2 * n)) / denom
+    half = z * np.sqrt(p * (1 - p) / n + z**2 / (4 * n**2)) / denom
+    return centre - half, centre + half
+
+
+def q25(x): return x.quantile(0.25)
+def q75(x): return x.quantile(0.75)
+
+METRICS = ["ll_gap", "rmse", "field_rmse", "field_ssim",
+           "rmse_x", "rmse_y", "rmse_sigma", "rmse_A"]
+
+def summarise(df, success_gap=SUCCESS_GAP):
+    group = ["noise", "method"]
+
+    # Check for crashed runs
+    df = df.assign(
+        success=(df["ll_gap"] > success_gap).astype(int),
+        failed=df["ll_gap"].isna()
+    )
+
+    # Group by noise and method, and calculate summary statistics
+    g = df.groupby(group)
+
+    summary = g.agg(
+        n_runs=("success", "size"),      # total runs in the group
+        n_success=("success", "sum"),    # runs with gap > SUCCESS_GAP
+        n_failed=("failed", "sum"),      # runs that crashed
+        calls=("solver_calls", "mean"),   # average number of forward solver calls
+        time=("solver_time", "median"),     # median solver time
+    )
+
+    # Calculate median and IQR for each metric
+    for metric in METRICS:
+        summary[metric] = g[metric].median()
+        summary[f"{metric}_q25"] = g[metric].agg(q25)
+        summary[f"{metric}_q75"] = g[metric].agg(q75)
+
+    # Calculate Wilson score interval for success rate
+    summary["success_rate"] = summary["n_success"] / summary["n_runs"]
+    summary["success_ci_low"], summary["success_ci_high"] = wilson_ci(summary["n_success"], summary["n_runs"])
+
+    return summary.reset_index() # reset index to turn the groupby keys into columns
