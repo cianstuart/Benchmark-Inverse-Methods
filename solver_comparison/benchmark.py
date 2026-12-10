@@ -195,7 +195,7 @@ def run_benchmark(methods, n_samples, n_seeds, noise, jobs, csv_path):
     print(f"{len(todo)} runs to do, {len(done)} already done, {jobs} workers")
 
     # Run the benchmark in parallel
-    gen = Parallel(n_jobs=jobs, return_as="generator_unordered")(
+    gen = Parallel(n_jobs=jobs, backend="loky",inner_max_num_threads=1, return_as="generator_unordered")(
         delayed(run_single)(m, i, nz, s) for m, nz, i, s in todo)
     # Save the results to the CSV file as they come in
     for k, row in enumerate(gen, 1):
