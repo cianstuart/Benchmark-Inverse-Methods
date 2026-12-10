@@ -2,11 +2,8 @@
 General benchmark for inverse solvers.
 
 Every method is run on the same fixed set of test samples.
-Run the benchmark for a method of choice.
-    OMP_NUM_THREADS=1 python solver_comparison/benchmark.py --methods {choose method} --jobs 4
-
-Only plot the results of the current .csv.
-    python solver_comparison/benchmark.py --plot-only
+Run the benchmark for method(s) of choice.
+    BENCH_METHOD={method, methods} BENCH_SAMPLES={number of samples} BENCH_JOBS={number of jobs} BENCH_NOISE={noise level, levels} OMP_NUM_THREADS=1 python -m pytest -s -q solver_comparison/benchmark.py
 
 Results are saved in one big .csv file for all methods.
 
@@ -27,6 +24,7 @@ import argparse
 import time
 from pathlib import Path
 from joblib import Parallel, delayed
+import pytest
 
 # plots and data analysis
 import matplotlib
@@ -51,19 +49,23 @@ SUCCESS_GAP = -10.0  # LL_GAP > SUCCESS_GAP is considered a success
 
 # paths
 FILE_DIR = Path(__file__).resolve().parent
-RESULT_CSV_PATH = FILE_DIR / "data" / "benchmark_results.csv"
-SUMMARY_CSV_PATH = FILE_DIR / "data" / "benchmark_summary.csv"
-FIGURES_PATH = FILE_DIR / "figures"
+DATA_DIR = FILE_DIR / "data"
 
 # parameter bounds
 S,D = params.N_SOURCE, params.SOURCE_DIM # number of sources and source dimension
-LOWER_BOUNDS = np.tile([0.0, 0.0, 0.05, 0.0], S)
-UPPER_BOUNDS = np.tile([1.0, 1.0, 1.0, 1.0], S)
+LOWER_BOUNDS = np.array([0, 0, 0.05, 0] * params.N_SOURCE) 
+UPPER_BOUNDS = np.array([1, 1, 1, 1] * params.N_SOURCE)
 
 # benchmark sets
 PARAM_NAMES = ["x", "y", "sigma", "A"] # for per-parameter error
 KEY_COLS = ["method", "noise", "sample", "seed"] # determine unique configurations
 
+#
+"SEPERATE CSV FILES FOR TESTS AND METHODS"
+#
+def csv_path(test=False):
+    tag = "_test" if test else ""
+    return DATA_DIR / f"benchmark_results{tag}.csv", DATA_DIR / f"benchmark_summary{tag}.csv"
 #
 "METHODS (append new methods here)"
 #
@@ -102,7 +104,7 @@ class CountingForwardSolver:
 def generate_observation(index, model, noise):
     # Generates a reproducible set of {true parameters, clean observation, noisy observation} for a given index
     rng = np.random.default_rng(1500 + index) 
-    true = rng.uniform(low=LOWER_BOUNDS, high=UPPER_BOUNDS, size=(S, D))  # true parameters of size (S, D)
+    true = rng.uniform(low=LOWER_BOUNDS, high=UPPER_BOUNDS, size=S * D).reshape(S, D)   # draw true parameters then reshape
     clean_obs = model.forward(true.reshape(-1))  # clean observation with flattened parameters
 
     rng_noise = np.random.default_rng(15000 + index)  
@@ -255,3 +257,32 @@ def summarise(df, success_gap=SUCCESS_GAP):
     summary["success_ci_low"], summary["success_ci_high"] = wilson_ci(summary["n_success"], summary["n_runs"])
 
     return summary.reset_index() # reset index to turn the groupby keys into columns
+
+#
+"PYTEST"
+#
+@pytest.mark.slow
+def test_benchmark():
+    # Settings via environment variables
+    methods = os.environ.get("BENCH_METHOD", "MCMC_MH_test").split(",")
+    jobs = int(os.environ.get("BENCH_JOBS", 4))
+    n_samples = int(os.environ.get("BENCH_SAMPLES", N_SAMPLES))
+    noise = [float(x) for x in os.environ.get("BENCH_NOISE", str(NOISE_STD)).split(",")]
+
+    # Check if tests are run and adjust the CSV paths accordingly
+    is_test =[m.endswith("_test") for m in methods]
+    if any(is_test) and not all(is_test):
+        raise ValueError("All methods must be test methods or none. Do not mix test and non-test methods.")
+    result_csv_path, summary_csv_path = csv_path(test=any(is_test))
+
+    # Run the benchmark
+    run_benchmark(methods, n_samples, 1, noise, jobs, result_csv_path)
+
+    summary = summarise(pd.read_csv(result_csv_path))
+    summary.to_csv(summary_csv_path, index=False)
+    print(summary[["method", "n_runs", "n_failed", "success_rate", "rmse", "calls"]].to_string(index=False))
+
+    print(f"Summary saved to {summary_csv_path}")
+
+    assert (summary["n_failed"] == 0).all() 
+
