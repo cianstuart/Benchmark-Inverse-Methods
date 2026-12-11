@@ -85,7 +85,7 @@ class MCMC_MH_Method:
 # Set of methods to benchmark "Name": (Class, Settings)
 METHODS = {
     "MCMC_MH_8ch_10k": (MCMC_MH_Method, dict(n_chains=8, n_iter=10000, beta_min=0.001, swap_freq=10)),
-    "MCMC_MH_12ch_10k": (MCMC_MH_Method, dict(n_chains=12, n_iter=10000, beta_min=0.0001, swap_freq=10)),
+    "MCMC_MH_12ch_20k": (MCMC_MH_Method, dict(n_chains=12, n_iter=20000, beta_min=0.0001, swap_freq=10)),
     "MCMC_MH_test": (MCMC_MH_Method, dict(n_chains=4, n_iter=500, beta_min=0.01, swap_freq=10)),
 }
 
