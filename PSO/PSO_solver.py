@@ -1,0 +1,59 @@
+import numpy as np
+import pyswarms as ps
+from dataclasses import dataclass
+from forward_model.forward_solver import ForwardSolver
+
+@dataclass
+class PSO_Results:
+    best_position: np.ndarray
+    best_cost: float
+    history: list
+
+class PSO_Solver:
+    '''
+    PSO (Particle Swarm Optimization) solver for the inverse problem: 
+    given an observed field T_obs, find the best source parameters that minimize the cost function.
+    The cost function is defined as the negative log-likelihood of the observed field given the predicted field.
+    '''
+    def __init__(self, params, n_particles=30, n_iterations=100, noise_std=0.01, seed=42):
+        self.model = ForwardSolver(params)
+        self.N_SOURCE = params.N_SOURCE
+        self.SOURCE_DIM = params.SOURCE_DIM
+        self.N_PARTICLES = n_particles  # Number of particles in the swarm
+        self.N_ITERATIONS = n_iterations  # Number of iterations for PSO
+        self.NOISE_STD = noise_std
+        self.seed = seed  # Reproducibility seed for random number generation
+
+        assert self.SOURCE_DIM == 4, "Bounds are defined for 4 params per source."
+        self.lower = np.array([0, 0, 0.05, 0] * self.N_SOURCE)  # Lower bounds 
+        self.upper = np.array([1, 1, 1, 1] * self.N_SOURCE)  # Upper bounds 
+
+    def cost_function(self, theta, T_obs):
+        # Compute the cost function (negative log-likelihood) for a given set of source parameters theta and observed field T_obs.
+        error = T_obs - self.model.forward(theta)
+        return 0.5 * np.sum((error / self.NOISE_STD) ** 2)
+
+    def optimize(self, T_obs):
+        '''
+        Run the PSO optimizer to find the best source parameters that minimize the cost function given the observed field T_obs.
+
+        Args:
+            T_obs: np array of shape (N, N) representing the observed field
+        '''
+        # Define the objective function for PSO
+        def objective_function(x):
+            return np.array([self.cost_function(x[i], T_obs) for i in range(x.shape[0])])
+
+        # Random number generator for reproducibility, pyswarms uses np.random internally so we can't use np.random.default_rng.
+        np.random.seed(self.seed)
+
+        # Set up the PSO optimizer
+        options = {'c1': 0.5, 'c2': 0.3, 'w': 0.9} #c1: cognitive parameter (personal best), c2: social parameter (global best), w: inertia weight (velocity update)
+
+        optimizer = ps.single.GlobalBestPSO(n_particles=self.N_PARTICLES, dimensions=self.N_SOURCE * self.SOURCE_DIM,
+                                            options=options, bounds=(self.lower, self.upper))
+
+        # Perform optimization
+        best_cost, best_position = optimizer.optimize(objective_function, iters=self.N_ITERATIONS)
+
+        return PSO_Results(best_position=best_position, best_cost=best_cost, history=optimizer.cost_history)
