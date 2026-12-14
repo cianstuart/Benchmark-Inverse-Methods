@@ -29,7 +29,7 @@ if FULL:
         n_iter=[1000, 2500, 5000, 10000, 20000],
         beta_min=[1e-4, 1e-3, 1e-2],
         noise=[0.01],
-        config=list(range(10)),
+        config=list(range(20)),
         seed=[0, 1, 2, 3],
     )
 else:

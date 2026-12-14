@@ -2,12 +2,14 @@ import numpy as np
 import pyswarms as ps
 from dataclasses import dataclass
 from forward_model.forward_solver import ForwardSolver
+"Run test with pytest -s PSO/test_PSO_solver.py to see the output of the print statements"
 
 @dataclass
 class PSO_Results:
     best_position: np.ndarray
     best_cost: float
     history: list
+    n_calls: int
 
 class PSO_Solver:
     '''
@@ -15,7 +17,7 @@ class PSO_Solver:
     given an observed field T_obs, find the best source parameters that minimize the cost function.
     The cost function is defined as the negative log-likelihood of the observed field given the predicted field.
     '''
-    def __init__(self, params, n_particles=30, n_iterations=100, noise_std=0.01, seed=42):
+    def __init__(self, params, n_particles=50, n_iterations=400, noise_std=0.01, seed=42):
         self.model = ForwardSolver(params)
         self.N_SOURCE = params.N_SOURCE
         self.SOURCE_DIM = params.SOURCE_DIM
@@ -24,21 +26,22 @@ class PSO_Solver:
         self.NOISE_STD = noise_std
         self.seed = seed  # Reproducibility seed for random number generation
 
+        self.N_CALLS = 0  # Counter for the number of calls to the forward solver
+
         assert self.SOURCE_DIM == 4, "Bounds are defined for 4 params per source."
         self.lower = np.array([0, 0, 0.05, 0] * self.N_SOURCE)  # Lower bounds 
         self.upper = np.array([1, 1, 1, 1] * self.N_SOURCE)  # Upper bounds 
 
     def cost_function(self, theta, T_obs):
+        self.N_CALLS += 1  
         # Compute the cost function (negative log-likelihood) for a given set of source parameters theta and observed field T_obs.
         error = T_obs - self.model.forward(theta)
         return 0.5 * np.sum((error / self.NOISE_STD) ** 2)
 
     def optimize(self, T_obs):
+        self.N_CALLS = 0  
         '''
         Run the PSO optimizer to find the best source parameters that minimize the cost function given the observed field T_obs.
-
-        Args:
-            T_obs: np array of shape (N, N) representing the observed field
         '''
         # Define the objective function for PSO
         def objective_function(x):
@@ -55,5 +58,4 @@ class PSO_Solver:
 
         # Perform optimization
         best_cost, best_position = optimizer.optimize(objective_function, iters=self.N_ITERATIONS)
-
-        return PSO_Results(best_position=best_position, best_cost=best_cost, history=optimizer.cost_history)
+        return PSO_Results(best_position=best_position, best_cost=best_cost, history=optimizer.cost_history, n_calls=self.N_CALLS)  
