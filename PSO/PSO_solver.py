@@ -7,7 +7,7 @@ from forward_model.forward_solver import ForwardSolver
 @dataclass
 class PSO_Results:
     best_position: np.ndarray
-    best_cost: float
+    best_log_likelihood: float
     history: list
     n_calls: int
 
@@ -17,8 +17,9 @@ class PSO_Solver:
     given an observed field T_obs, find the best source parameters that minimize the cost function.
     The cost function is defined as the negative log-likelihood of the observed field given the predicted field.
     '''
-    def __init__(self, params, n_particles=50, n_iterations=400, noise_std=0.01, seed=42):
+    def __init__(self, params, n_particles=50, n_iterations=400, noise_std=0.01, seed=42, options = None):
         self.model = ForwardSolver(params)
+        self.options = options if options is not None else {'c1': 1.4962, 'c2': 1.4962, 'w': 0.7298}
         self.N_SOURCE = params.N_SOURCE
         self.SOURCE_DIM = params.SOURCE_DIM
         self.N_PARTICLES = n_particles  # Number of particles in the swarm
@@ -51,11 +52,11 @@ class PSO_Solver:
         np.random.seed(self.seed)
 
         # Set up the PSO optimizer
-        options = {'c1': 0.5, 'c2': 0.3, 'w': 0.9} #c1: cognitive parameter (personal best), c2: social parameter (global best), w: inertia weight (velocity update)
+        #c1: cognitive parameter (personal best), c2: social parameter (global best), w: inertia weight (velocity update)
 
         optimizer = ps.single.GlobalBestPSO(n_particles=self.N_PARTICLES, dimensions=self.N_SOURCE * self.SOURCE_DIM,
-                                            options=options, bounds=(self.lower, self.upper))
+                                            options=self.options, bounds=(self.lower, self.upper), bh_strategy='reflective')
 
-        # Perform optimization
-        best_cost, best_position = optimizer.optimize(objective_function, iters=self.N_ITERATIONS)
-        return PSO_Results(best_position=best_position, best_cost=best_cost, history=optimizer.cost_history, n_calls=self.N_CALLS)  
+        # Perform optimization, cost results times -1 to convert to log-likelihood
+        best_cost, best_position = optimizer.optimize(objective_function, iters=self.N_ITERATIONS, verbose=False)
+        return PSO_Results(best_position=best_position, best_log_likelihood=-1*best_cost, history=[-c for c in optimizer.cost_history], n_calls=self.N_CALLS)  
