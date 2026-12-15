@@ -6,10 +6,10 @@ Encoding:
   - X-axis: number of forward solver calls (calls)
   - Y-axis: metric value
 Creates four PNG files per noise level:
-  1. SSIM vs calls (with ±1 SD error bars)
-  2. Source RMSE vs calls (with ±1 SD error bars)
-  3. Log-likelihood gap vs calls 
-  4. Success rate vs calls
+  1. SSIM vs calls (with IQR error bars)
+  2. Source RMSE vs calls (with UQR error bars)
+  3. Log-likelihood gap vs calls (with IQR error bars)
+  4. Success rate vs calls (with 95% Wilson CI error bars)
 
 
     python MCMC_MH/MCMC_plotter.py MCMC_MH/data/mcmc_test1_summary.csv --outdir visual/MCMC
@@ -72,14 +72,7 @@ def plot_metric_by_beta(
                     linewidth=0
                 )
 
-            ax.plot(
-                x, y,
-                color=colour,
-                linestyle="-",
-                marker="o",
-                linewidth=1.8,
-                markersize=5
-            )
+            ax.plot(x, y, color=colour, linestyle="-", marker="o", linewidth=1.8, markersize=5)
 
         ax.set_xscale("log")
 
@@ -88,24 +81,10 @@ def plot_metric_by_beta(
             ax.set_yscale("symlog", linthresh=100)
             ax.axhline(-10, color="grey", linestyle="--", linewidth=1) # success threshold
 
-        ax.set_title(
-            rf"$\beta_{{\min}} = {beta:g}$",
-            fontsize=12,
-            pad=7
-        )
-
-        ax.set_xlabel(
-            "Forward solver calls",
-            fontsize=10
-        )
-
+        ax.set_title(rf"$\beta_{{\min}} = {beta:g}$", fontsize=12, pad=7)
+        ax.set_xlabel("Forward solver calls", fontsize=10)
         ax.tick_params(axis="both", labelsize=9)
-
-        ax.grid(
-            True,
-            which="major",
-            alpha=0.3
-        )
+        ax.grid(True, which="major", alpha=0.3)
 
     axes[0].set_ylabel(ylabel, fontsize=10)
 
@@ -130,48 +109,18 @@ def plot_metric_by_beta(
                         fontsize=8, color="grey")
 
     # Create one legend
-    handles = [
-        Line2D(
-            [0], [0],
-            color=chain_colours[c],
-            lw=2,
-            marker="o",
-            label=f"{c} chain(s)"
-        )
-        for c in chains
-    ]
+    handles = [Line2D([0], [0], color=chain_colours[c], lw=2, marker="o", label=f"{c} chain(s)") for c in chains]
 
     # Main title
-    fig.suptitle(
-        title,
-        fontsize=13,
-        y=0.98
-    )
+    fig.suptitle(title, fontsize=13, y=0.98)
 
     # Shared legend below title
-    fig.legend(
-        handles=handles,
-        title="Number of chains",
-        loc="upper center",
-        bbox_to_anchor=(0.5, 0.91),
-        ncol=len(chains),
-        fontsize=9,
-        title_fontsize=9,
-        frameon=False
-    )
+    fig.legend(handles=handles, title="Number of chains", loc="upper center", bbox_to_anchor=(0.5, 0.91), ncol=len(chains), fontsize=9, title_fontsize=9, frameon=False)
 
     # Reduce white space around the subplots and legend.
-    fig.tight_layout(
-        rect=[0, 0, 1, 0.84],
-        pad=0.8,
-        w_pad=1.2
-    )
+    fig.tight_layout(rect=[0, 0, 1, 0.84], pad=0.8, w_pad=1.2)
 
-    fig.savefig(
-        output_path,
-        dpi=300,
-        bbox_inches="tight"
-    )
+    fig.savefig(output_path, dpi=300, bbox_inches="tight")
 
     plt.close(fig)
 
@@ -189,7 +138,7 @@ def main():
 
     parser.add_argument(
         "--outdir",
-        default="figures",
+        default="visual/MCMC",
         help="Directory for generated plots"
     )
 
