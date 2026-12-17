@@ -45,6 +45,7 @@ from MCMC_MH.MCMC_solver import MCMC_Solver
 #
 NOISE_STD = 0.01
 N_SAMPLES = 300
+N_SEEDS = 10
 SUCCESS_GAP = -10.0  # LL_GAP > SUCCESS_GAP is considered a success
 
 # paths
@@ -163,7 +164,7 @@ def run_single(method_name, index, noise, seed):
     # Run the solver with a try-except so that if it fails, we can still record the error and continue with the next sample
     try:
         start_time = time.perf_counter()
-        theta_hat = np.asarray(method_solver.solve(noisy_obs, counting_model, seed= 1500*seed + index, sigma=sigma))  # run the solver with different noise seed for each sample
+        theta_hat = np.asarray(method_solver.solve(noisy_obs, counting_model, seed= 1_000_000*seed + index, sigma=sigma))  # run the solver with different noise seed for each sample
         end_time = time.perf_counter()
         row["solver_time"] = float(end_time - start_time)
         row["solver_calls"] = counting_model.n_calls
@@ -267,6 +268,7 @@ def test_benchmark():
     methods = os.environ.get("BENCH_METHOD", "MCMC_MH_test").split(",")
     jobs = int(os.environ.get("BENCH_JOBS", 4))
     n_samples = int(os.environ.get("BENCH_SAMPLES", N_SAMPLES))
+    n_seeds = int(os.environ.get("BENCH_SEEDS", N_SEEDS))
     noise = [float(x) for x in os.environ.get("BENCH_NOISE", str(NOISE_STD)).split(",")]
 
     # Check if tests are run and adjust the CSV paths accordingly
@@ -276,7 +278,7 @@ def test_benchmark():
     result_csv_path, summary_csv_path = csv_path(test=any(is_test))
 
     # Run the benchmark
-    run_benchmark(methods, n_samples, 1, noise, jobs, result_csv_path)
+    run_benchmark(methods, n_samples, n_seeds, noise, jobs, result_csv_path)
 
     summary = summarise(pd.read_csv(result_csv_path))
     summary.to_csv(summary_csv_path, index=False)
