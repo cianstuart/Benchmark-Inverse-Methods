@@ -23,7 +23,7 @@ from matplotlib.lines import Line2D
 def plot_metric_by_option(data, metric, ylabel, title, output_path, lo_col=None, hi_col=None):
     'Plot one metric across all options'
     # Sort the option and n_particles values.
-    options = sorted(data["option"].unique())
+    options = sorted(data["options"].unique())
     particles = sorted(data["n_particles"].unique())
 
     # Assign a consistent colour map for each number of particles.
@@ -39,9 +39,7 @@ def plot_metric_by_option(data, metric, ylabel, title, output_path, lo_col=None,
 
     for ax, option in zip(axes, options):
         # Filter the data for the current option value.
-        option_data = data[
-            np.isclose(data["option"], option)
-        ]
+        option_data = data[data["options"] == option]
 
         for particle in particles:
             # Filter the data for the current number of particles and sort by calls.
@@ -78,7 +76,7 @@ def plot_metric_by_option(data, metric, ylabel, title, output_path, lo_col=None,
             ax.set_yscale("symlog", linthresh=100)
             ax.axhline(-10, color="grey", linestyle="--", linewidth=1) # success threshold
 
-        ax.set_title(rf"Option = {option:g}", fontsize=12, pad=7)
+        ax.set_title(option.replace("_", " ").title(), fontsize=12, pad=7)
         ax.set_xlabel("Forward solver calls", fontsize=10)
         ax.tick_params(axis="both", labelsize=9)
         ax.grid(True, which="major", alpha=0.3)
@@ -142,8 +140,8 @@ def main():
             ylabel="SSIM (median, IQR over runs)",
             title=f"SSIM vs Forward Solver Calls{noise_title}",
             output_path=output_dir / f"ssim_vs_calls{noise_tag}.png",
-            lo_col="ssim_lo",
-            hi_col="ssim_hi"
+            lo_col="ssim_q25",
+            hi_col="ssim_q75"
         )
 
         # RMSE plot
@@ -153,8 +151,8 @@ def main():
             ylabel="Source RMSE (median, IQR over runs)",
             title=f"Source RMSE vs Forward Solver Calls{noise_title}",
             output_path=output_dir / f"rmse_vs_calls{noise_tag}.png",
-            lo_col="rmse_lo",
-            hi_col="rmse_hi"
+            lo_col="rmse_q25",
+            hi_col="rmse_q75"
         )
 
         # Log-likelihood gap plot
@@ -164,8 +162,8 @@ def main():
             ylabel="Log-likelihood gap (median, IQR over runs)",
             title=f"Log-likelihood Gap vs Forward Solver Calls{noise_title}",
             output_path=output_dir / f"ll_gap_vs_calls{noise_tag}.png",
-            lo_col="ll_gap_lo",
-            hi_col="ll_gap_hi"
+            lo_col="ll_gap_q25",
+            hi_col="ll_gap_q75"
         )
 
         # Success rate plot
