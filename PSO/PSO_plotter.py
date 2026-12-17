@@ -7,7 +7,7 @@ Encoding:
   - Y-axis: metric value
 Creates four PNG files per noise level:
   1. SSIM vs calls (with IQR error bars)
-  2. Source RMSE vs calls (with UQR error bars)
+  2. Source RMSE vs calls (with IQR error bars)
   3. Log-likelihood gap vs calls (with IQR error bars)
   4. Success rate vs calls (with 95% Wilson CI error bars)
 
@@ -117,7 +117,7 @@ def main():
         raise ValueError("The CSV file contains no data.")
 
     # Aggregate data
-    group_cols = (["noise"] if "noise" in df.columns else []) + ["n_particles", "option", "n_iterations"]
+    group_cols = (["noise"] if "noise" in df.columns else []) + ["n_particles", "options", "n_iterations"]
     if df.duplicated(group_cols).any():
         raise ValueError(f"Summary CSV has duplicate rows for {group_cols}.")
 
@@ -130,7 +130,7 @@ def main():
 
     for noise in noise_levels:
         subset = df if noise is None else df[df["noise"] == noise]
-        noise_tag - "" if noise is None else f"_noise_{noise:g}"
+        noise_tag = "" if noise is None else f"_noise_{noise:g}"
         noise_title = "" if noise is None else f" (Noise = {noise:g})"
 
         # SSIM plot
