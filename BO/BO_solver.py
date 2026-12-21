@@ -63,3 +63,121 @@ class TuRBOState:
 
         self.best_value = max(self.best_value, float(new_value.max()))
         self.restart = self.length <= self.length_min
+
+# PCA of the fields
+class PCA:
+    # Keep the smalllest k components that explain var_explained of the variance in the fields 
+    # Each field gets flattened to a vector of length P, and the fields are stacked into a tensor of shape (n,P)
+    # F - F_avg = U S V^T, but we dont store U
+    def __init__(self, fields, var_explained=0.999, max_components=20):
+        self.mean = fields.mean(0)  # average field
+        centered_fields = fields - self.mean
+        _, S, Vt = torch.linalg.svd(centered_fields, full_matrices=False)
+
+        # Determine the number of components to keep based on the explained variance
+        frac_var_explained = torch.cumsum(S**2, 0) / (S**2).sum()
+        k = min(int(torch.searchsorted(frac_var_explained, var_explained) + 1, max_components))
+
+        # Discard empty components
+        rank = int((S > 1e-10*S[0]).sum())
+        k = max(1, min(k, rank))
+
+        self.k = k
+        self.var_explained = float(frac_var_explained[k - 1])
+        self.V = Vt[:k].T  # shape (P, k)
+
+    def score(self, fields):
+        # Project the centered fields onto the PCA components to get the scores
+        centered_fields = fields - self.mean
+        return centered_fields @ self.V  # shape (n, k)
+
+# BO solver class
+class BO_solver:
+    """
+    __init__ arguments:
+
+    lower: lower bounds of the search space 
+    upper: upper bounds of the search space 
+    n_iter: number of BO iterations
+    n_init: number of initial random points to evaluate before starting BO (sobol)
+    batch_size: number of proposed points per iteration (q)
+
+    var_explained: fraction of variance to explain with PCA 
+    max_components: maximum number of PCA components to keep 
+
+    max_train: number of training points to use for the GP 
+    n_mc: number of Monte Carlo samples to use for the acquisition function 
+    n_restart: number of restarts to use for the optimization 
+    raw_samples: number of raw samples to use for the optimization 
+    """
+    def __init__(self, lower, upper, surrogate="pca", n_iter=200, n_init=None, batch_size=1, var_explained=0.999, 
+                 max_components=20, max_train=300, n_mc = 128, n_restart=5, raw_samples=256, seed = 42, verbose=False):
+        if surrogate not in ("scalar", "pca"):
+            raise ValueError("Surrogate must be either 'scalar' or 'pca'")
+        
+        self.lower, self.upper, self.surrogate = lower, upper, surrogate
+        self.n_iter, self.n_init, self.batch_size, self.max_train = n_iter, n_init, batch_size, max_train
+        self.var_explained, self.max_components, self.n_mc = var_explained, max_components, n_mc
+        self.n_restart, self.raw_samples, self.seed, self.verbose = n_restart, raw_samples, seed, verbose
+
+    def to_params(self, u):
+        # Convert from unit hypercube to parameter space
+        return self.lower + (self.upper - self.lower) * u
+
+    def evaluate(self, points):
+        # Run the forward model and return the loglikelihoods for the given points
+        fields = []
+        for u in points:
+            theta = self.to_params(u).numpy()
+            field = self.model.forward(theta)
+
+            fields.append(torch.as_tensor(np.asarray(field), dtype=torch.double).reshape(-1))
+
+        fields = torch.stack(fields)  # shape (n, P)
+        loglik= -0.5 * ((self.obs_field - fields)**2).sum(dim=1) / self.sigma**2
+        self.n_calls += len(points)
+        return fields, loglik
+
+    def random_start(self, n_params, n_points):
+        # Generate random points in the unit hypercube using Sobol
+        sobol_seed = int(torch.randint(0, 10**6, (1,)))
+        return SobolEngine(dimension=n_params, scramble=True, seed=sobol_seed).draw(n_points).double()
+
+    # Surrogate modelling
+    def fit_scalar_gp(self, points, loglik):
+        # One GP on y = -log(-loglik)
+        y = -torch.log(-loglik + 1e-12)  # Avoid log(0)
+        gp = SingleTaskGP(points, y.unsqueeze(-1), outcome_transform=Standardize(m=1))
+        fit_gpytorch_mll(ExactMarginalLogLikelihood(gp.likelihood, gp))
+
+        # Expected Improvement acquisition function
+        acq = qLogExpectedImprovement(gp, best_f = y.max())
+        return gp, acq
+
+    def fit_pca_gp(self, points, fields):
+        # PCA of the fields
+        pca = PCA(fields, var_explained=self.var_explained, max_components=self.max_components)
+        self.pca_log.append((pca.k, pca.var_explained))
+
+        # Scores
+        train_scores = pca.score(fields)  # shape (n, k) 
+        obs_scores = pca.score(self.obs) # shape (k,)
+
+        # Fit one GP per PCA component
+        gp = SingleTaskGP(points, train_scores, outcome_transform=Standardize(m=train_scores.shape[-1]))
+        fit_gpytorch_mll(ExactMarginalLogLikelihood(gp.likelihood, gp))
+
+        # Calculated loglik from the PCA scores
+        sigma = self.sigma
+
+        def loglik_from_scores(scores):
+            return -0.5 * ((scores - obs_scores)**2).sum(dim=-1) / sigma**2
+
+        # Expected improvement, estimated via Monte Carlo sampling
+        sampler = SobolQMCNormalSampler(sample_shape=torch.Size([self.n_mc]), seed=int(torch.randint(0, 10**6, (1,))))
+        acq = qLogExpectedImprovement(gp, best_f=loglik_from_scores(train_scores).max(), sampler=sampler, objective=GenericMCObjective(loglik_from_scores), sampler=sampler)
+        return gp, acq
+
+    # Add the trust region box
+    @staticmethod
+    def box_around(center, gp, length):
