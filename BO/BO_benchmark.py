@@ -27,7 +27,7 @@ if FULL:
     GRID = dict(
         surrogate=["scalar", "pca"],
         batch_size=[1,4,8],                 # No. of points proposed per iteration
-        n_init=[12,24,48],                  # No. of initial points to evaluate (1,2,4x the number of parameters)
+        n_init=[24],                        # No. of initial points to evaluate is 2x the number of params (TuRBO paper)
         noise=[0.01],
         config=list(range(20)),
         seed=[0,1,2],
