@@ -25,12 +25,12 @@ N_JOBS = int(os.environ.get("BO_JOBS", max(1, (os.cpu_count() or 2) - 1)))
 
 if FULL:
     GRID = dict(
+        config=list(range(20)),
+        seed=[0,1,2],
         surrogate=["scalar", "pca"],
         batch_size=[1,4],                 # No. of points proposed per iteration (8 dropped due to runtime)
         n_init=[24],                        # No. of initial points to evaluate is 2x the number of params (TuRBO paper)
-        noise=[0.01],
-        config=list(range(20)),
-        seed=[0,1,2],
+        noise=[0.01]
     )
     N_ITER_CHECKPOINTS = [25,50,100,150,200]
 else:
