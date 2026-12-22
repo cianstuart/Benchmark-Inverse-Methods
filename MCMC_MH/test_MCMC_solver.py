@@ -1,4 +1,3 @@
-from unittest import result
 from itertools import permutations
 
 import numpy as np

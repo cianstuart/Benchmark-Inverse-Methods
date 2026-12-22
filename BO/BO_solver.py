@@ -110,9 +110,10 @@ class BO_solver:
     n_mc: number of Monte Carlo samples to use for the acquisition function 
     n_restart: number of restarts to use for the optimization 
     raw_samples: number of raw samples to use for the optimization 
+    verbose: whether to print progress information
     """
     def __init__(self, lower, upper, surrogate="pca", n_iter=200, n_init=None, batch_size=1, var_explained=0.999, 
-                 max_components=20, max_train=300, n_mc = 128, n_restart=5, raw_samples=256, seed = 42, verbose=False):
+                 max_components=20, max_train=300, n_mc = 128, n_restart=5, raw_samples=256, seed = 42, verbose=True):
         if surrogate not in ("scalar", "pca"):
             raise ValueError("Surrogate must be either 'scalar' or 'pca'")
         
