@@ -9,6 +9,7 @@ Number of PCA components is chosen to explain "var_explained" of the variance in
 """
 import math
 import random
+import time
 from dataclasses import dataclass
 
 import numpy as np
@@ -218,6 +219,7 @@ class BO_solver:
         self.n_restarts = -1 # -1 because we increment at the start of the loop
         self.history = []
         self.pca_log = []
+        t_start = time.perf_counter()
 
         best_point, best_loglik = None, -math.inf
         step = 0
@@ -227,7 +229,10 @@ class BO_solver:
             self.n_restarts += 1
             points = self.random_start(n_params, n_init)
             fields, loglik = self.evaluate(points)
-            best_loglik = max(best_loglik, float(loglik.max()))
+            if float(loglik.max()) > best_loglik:
+                best_loglik = float(loglik.max())
+                best_point = points[loglik.argmax()].clone()
+            
             region = TrustRegion(dim=n_params, batch_size=self.batch_size, best_value=float(loglik.max())) # The best loglik within the current trust region run
 
             while step < self.n_iter and not region.restart:
@@ -261,14 +266,16 @@ class BO_solver:
                 fields = torch.cat([fields, next_field])
                 loglik = torch.cat([loglik, next_loglik])
 
-                best_loglik = max(best_loglik, float(next_loglik.max()))
-                self.history.append((self.n_calls, best_loglik))
+                if float(next_loglik.max()) > best_loglik:
+                    best_loglik = float(next_loglik.max())
+                    best_point = next_point[next_loglik.argmax()].clone()
+
+                # Store the number of calls, best loglik, best point, and elapsed time in the history
+                self.history.append((self.n_calls, best_loglik, self.to_params(best_point).numpy(), time.perf_counter() - t_start))
                 if self.verbose:
                     print(f"[{self.surrogate}] step {step:4d}  calls {self.n_calls:5d} "
                           f"best loglik {best_loglik:12.2f}  box size {region.length:.3f}")      
 
-            if best_point is None or loglik.max() >= best_loglik:
-                best_point = points[loglik.argmax()].clone()
 
         return self.to_params(best_point).numpy()
     

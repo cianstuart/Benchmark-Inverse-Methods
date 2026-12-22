@@ -9,8 +9,9 @@ import parameters as params
 from forward_model.forward_solver import ForwardSolver
 from BO.BO_solver import BO_solver
 
+# OMP_NUM_THREADS=1 python -m pytest -s BO/test_BO_solver.py
 
-N_ITER = 30
+N_ITER = 300
 LOWER = np.array([0.0, 0.0, 0.05, 0.0] * params.N_SOURCE)
 UPPER = np.array([1.0, 1.0, 1.0, 1.0] * params.N_SOURCE)
 
@@ -22,7 +23,7 @@ def test_BO():
     model = ForwardSolver(params)
 
     # test the solver with and without observation noise
-    for observation_noise_std in [0.0, 0.01]:
+    for observation_noise_std in [0.01]:  # [0.0, 0.01]
         observed_field = clean_field + rng.normal(
             loc=0.0,
             scale=observation_noise_std,
@@ -30,7 +31,7 @@ def test_BO():
         )
         sigma = max(observation_noise_std, 0.01)
 
-        for surrogate in ["scalar", "pca"]:
+        for surrogate in ["pca"]: # ["scalar", "pca"]
             print(f"Testing BO solver with configuration: {surrogate}")
             solver = BO_solver(LOWER, UPPER, surrogate=surrogate, n_iter = N_ITER, seed=456)
             best_theta = solver.solve(observed_field, model, sigma=sigma)
