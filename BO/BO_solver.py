@@ -114,7 +114,7 @@ class BO_solver:
     verbose: whether to print progress information
     """
     def __init__(self, lower, upper, surrogate="pca", n_iter=200, n_init=None, batch_size=1, var_explained=0.999, 
-                 max_components=20, max_train=300, n_mc = 128, n_restart=5, raw_samples=256, seed = 42, verbose=True):
+                 max_components=20, max_train=300, n_mc = 64, n_restart=3, raw_samples=128, seed = 42, verbose=False):
         if surrogate not in ("scalar", "pca"):
             raise ValueError("Surrogate must be either 'scalar' or 'pca'")
         
@@ -254,7 +254,8 @@ class BO_solver:
 
                 # Choose the next point by optimizing the acquisition function within the trust region
                 box = self.box_around(center, gp, region.length)
-                next_point,_ = optimize_acqf(acq, bounds=box, q=self.batch_size, num_restarts=self.n_restart, raw_samples=self.raw_samples)
+                next_point, _ = optimize_acqf(acq, bounds=box, q=self.batch_size, sequential=True,  # pick sequentially (helps with large batches)
+                              num_restarts=self.n_restart, raw_samples=self.raw_samples)
 
                 # Evaluate the next point
                 next_field, next_loglik = self.evaluate(next_point)
@@ -271,7 +272,7 @@ class BO_solver:
                     best_point = next_point[next_loglik.argmax()].clone()
 
                 # Store the number of calls, best loglik, best point, and elapsed time in the history
-                self.history.append((self.n_calls, best_loglik, self.to_params(best_point).numpy(), time.perf_counter() - t_start))
+                self.history.append((self.n_calls, best_loglik, self.to_params(best_point).numpy(), time.perf_counter() - t_start, self.n_restarts))
                 if self.verbose:
                     print(f"[{self.surrogate}] step {step:4d}  calls {self.n_calls:5d} "
                           f"best loglik {best_loglik:12.2f}  box size {region.length:.3f}")      

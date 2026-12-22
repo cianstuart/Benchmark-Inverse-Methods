@@ -26,17 +26,17 @@ N_JOBS = int(os.environ.get("BO_JOBS", max(1, (os.cpu_count() or 2) - 1)))
 if FULL:
     GRID = dict(
         surrogate=["scalar", "pca"],
-        batch_size=[1,4,8],                 # No. of points proposed per iteration
+        batch_size=[1,4],                 # No. of points proposed per iteration (8 dropped due to runtime)
         n_init=[24],                        # No. of initial points to evaluate is 2x the number of params (TuRBO paper)
         noise=[0.01],
         config=list(range(20)),
         seed=[0,1,2],
     )
-    N_ITER_CHECKPOINTS = [25,50,100,200,300]
+    N_ITER_CHECKPOINTS = [25,50,100,150,200]
 else:
     GRID = dict(
         surrogate=["scalar", "pca"],
-        batch_size=[1, 4],
+        batch_size=[1,4,8],
         n_init=[24],
         noise=[0.01],
         config=list(range(2)),
@@ -101,7 +101,7 @@ def run_single(spec):
     # Store the results at each checkpoint
     rows = []
     for n_iter in N_ITER_CHECKPOINTS:
-        n_calls, max_ll, best_theta, elapsed = solver.history[n_iter - 1]
+        n_calls, max_ll, best_theta, elapsed, n_restarts = solver.history[n_iter - 1]
 
         best_field = model.forward(best_theta)
         score = ssim(best_field, clean_field, data_range=clean_field.max() - clean_field.min()) # compare with clean field
@@ -114,7 +114,7 @@ def run_single(spec):
             "solver_calls": n_calls,
             "solver_time": elapsed,
             "time_per_call": elapsed / n_calls if n_calls > 0 else np.nan,
-            "n_restarts": solver.n_restarts,
+            "n_restarts": n_restarts,
             "pca_components_median": (float(np.median([comp for comp,_ in solver.pca_log[:n_iter]])) if solver.pca_log else np.nan),
             "ssim": float(score),
             "rmse_sources": rmse,
@@ -140,7 +140,7 @@ def run_sweep(csv_path=CSV_PATH):
 
     gen = Parallel(n_jobs=N_JOBS, return_as="generator_unordered")(delayed(run_single)(s) for s in todo)
     for i, rows in enumerate(gen, 1):
-        pd.DataFram(rows).to_csv(csv_path, mode="a", header=not csv_path.exists(), index=False)
+        pd.DataFrame(rows).to_csv(csv_path, mode="a", header=not csv_path.exists(), index=False)
         last = rows[-1]
         print(f"[{i}/{len(todo)}] Surrogate: {last['surrogate']}, q: {last['batch_size']}, n_init: {last['n_init']}, "
               f"Noise: {last['noise']}, Config: {last['config']}, Seed: {last['seed']}, "
