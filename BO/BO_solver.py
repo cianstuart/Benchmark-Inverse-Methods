@@ -173,7 +173,7 @@ class BO_solver:
         gp = SingleTaskGP(points, train_scores, outcome_transform=Standardize(m=train_scores.shape[-1]))
         fit_gpytorch_mll(ExactMarginalLogLikelihood(gp.likelihood, gp))
 
-        # Calculated loglik from the PCA scores
+        # Calculate approximate loglik from the PCA scores
         sigma = self.sigma
 
         def loglik_from_scores(scores, X=None):
