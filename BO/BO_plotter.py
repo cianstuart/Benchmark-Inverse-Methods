@@ -18,6 +18,7 @@ import matplotlib
 matplotlib.use("Agg") 
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
+from matplotlib.ticker import ScalarFormatter, NullFormatter
 
 SUCCESS_CRITERIA_GAP = -10.0
 CONFIGS = ["surrogate", "batch_size"]
@@ -89,6 +90,14 @@ def plot_metric(data, metric, ylabel, title, output_path, lo_col=None, hi_col=No
             ax.plot(x, subset[metric].to_numpy(), color=colour, linestyle=styles[q], marker=markers[q], linewidth=1.8, markersize=5)
 
         ax.set_xscale("log")
+        # add custom ticks for calls and time
+        if x_col == "calls":
+            ticks = [50, 100, 200, 400, 700]
+        else:
+            ticks = [2, 5, 10, 30, 60, 120, 240]          # minutes
+        ax.set_xticks(ticks)
+        ax.xaxis.set_major_formatter(ScalarFormatter())
+        ax.xaxis.set_minor_formatter(NullFormatter())     
 
         # alternative scale for ll gap
         if metric == "ll_gap":
