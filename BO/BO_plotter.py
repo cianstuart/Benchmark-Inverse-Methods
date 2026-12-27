@@ -145,8 +145,7 @@ def main():
 
     # plot summary metrics
     noise = summary["noise"].iloc[0] # one noise level
-    n_runs = int(summary["n_runs"].iloc[0])
-    title_suffix = f" (Noise={noise}, {n_runs} runs per config)"
+    title_suffix = f" (Noise={noise}, 60 runs per config)"
 
     # ssim, rmse, ll_gap, success_rate
     plots = [
