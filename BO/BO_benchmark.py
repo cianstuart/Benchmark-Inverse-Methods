@@ -32,7 +32,7 @@ if FULL:
         n_init=[24],                        # No. of initial points to evaluate is 2x the number of params (TuRBO paper)
         noise=[0.01]
     )
-    N_ITER_CHECKPOINTS = [25,50,100,150,200]
+    N_ITER_CHECKPOINTS = [25,50,100,150]
 else:
     GRID = dict(
         surrogate=["scalar", "pca"],
