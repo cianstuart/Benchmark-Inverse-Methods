@@ -24,6 +24,7 @@ CONFIGS = ["surrogate", "batch_size"]
 PROBLEMS = ["noise", "config", "seed"]  # defines problem instance
 
 SURROGATE_COLOURS = {"scalar": "tab:blue", "pca": "tab:orange"}
+MARKERS = ["o", "^"]
 LINESTYLES = ["-", "--"]
 
 # Make BO summary here as the run isnt complete yet
@@ -69,6 +70,7 @@ def summarise(df):
 def plot_metric(data, metric, ylabel, title, output_path, lo_col=None, hi_col=None):
     "Two subplots (calls and time), one line per config"
     q_values = sorted(data["batch_size"].unique())
+    markers = {q: MARKERS[i % len(MARKERS)] for i, q in enumerate(q_values)} # assigns marker to each batch size
     styles = {q: LINESTYLES[i % len(LINESTYLES)] for i, q in enumerate(q_values)} # assigns linestyle to each batch size
 
     fig, axes = plt.subplots(1,2, figsize=(13, 4.8), sharey=True)
@@ -84,7 +86,7 @@ def plot_metric(data, metric, ylabel, title, output_path, lo_col=None, hi_col=No
             if lo_col and hi_col:
                 ax.fill_between(x, subset[lo_col].to_numpy(), subset[hi_col].to_numpy(), color=colour, alpha=0.15, linewidth=0)
 
-            ax.plot(x, subset[metric].to_numpy(), color=colour, linestyle=styles[q], marker="o", linewidth=1.8, markersize=5)
+            ax.plot(x, subset[metric].to_numpy(), color=colour, linestyle=styles[q], marker=markers[q], linewidth=1.8, markersize=5)
 
         ax.set_xscale("log")
 
@@ -103,11 +105,11 @@ def plot_metric(data, metric, ylabel, title, output_path, lo_col=None, hi_col=No
 
     # Legend
     handles = [Line2D([0], [0], color=SURROGATE_COLOURS.get(s, "gray"), linestyle=styles[q],
-                      lw=2, marker="o", label=f"{s.upper() if s=='pca' else s.capitalize()} q={q}") for (s,q) in data.groupby(CONFIGS).groups]
+                      lw=2, marker=markers[q], label=f"{s.upper() if s=='pca' else s.capitalize()} q={q}") for (s,q) in data.groupby(CONFIGS).groups]
 
     fig.suptitle(title, fontsize=13, y=0.98)
     fig.legend(handles=handles, title="Configuration", loc="upper center", bbox_to_anchor=(0.5, 0.91), ncol=len(handles), fontsize=9,
-               title_fontsize=9, frameon=False)
+               title_fontsize=9, frameon=False, handlelength=4.0)
     fig.tight_layout(rect=[0, 0, 1, 0.84], pad=0.8, w_pad=1.2)
     fig.savefig(output_path, dpi=300, bbox_inches="tight")
     plt.close(fig)
