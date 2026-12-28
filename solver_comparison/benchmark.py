@@ -39,6 +39,7 @@ from skimage.metrics import structural_similarity as ssim
 import parameters as params
 from forward_model.forward_solver import ForwardSolver
 from MCMC_MH.MCMC_solver import MCMC_Solver
+from BO.BO_solver import BO_solver
 
 #
 "DEFINE BENCHMARK SETTINGS"
@@ -83,11 +84,29 @@ class MCMC_MH_Method:
         theta_est = result.samples[int(np.argmax(result.log_likelihoods))]  # take the sample with the highest log-likelihood ~ MAP
         return theta_est
 
+class BO_Method:
+    # TuRBO bayesian optimization method
+    def __init__(self, checkpoints, **settings):
+        self.checkpoints = checkpoints
+        self.settings = settings
+
+    def solve(self, obs, model, seed, sigma):
+        solver = BO_solver(LOWER_BOUNDS, UPPER_BOUNDS, n_iter=max(self.checkpoints.values()), **self.settings)
+        solver.solve(obs, model, seed=seed, sigma=sigma)
+
+        result = {}
+        for label, iteration in self.checkpoints.items():
+            calls, _, theta, elapsed, _ = solver.history[iteration-1]
+            result[label] = (theta, elapsed, calls)
+        return result
+            
 # Set of methods to benchmark "Name": (Class, Settings)
 METHODS = {
     "MCMC_MH_8ch_10k": (MCMC_MH_Method, dict(n_chains=8, n_iter=10000, beta_min=0.001, swap_freq=10)),
     "MCMC_MH_12ch_20k": (MCMC_MH_Method, dict(n_chains=12, n_iter=20000, beta_min=0.0001, swap_freq=10)),
     "MCMC_MH_test": (MCMC_MH_Method, dict(n_chains=4, n_iter=500, beta_min=0.01, swap_freq=10)),
+    "BO_PCA_q4_100it": (BO_Method, dict(checkpoints={"BO_PCA_q4_50it": 50, "BO_PCA_q4_100it": 100}, surrogate="pca", batch_size=4, n_init=24)),
+    "BO_PCA_q4_test": (BO_Method, dict(checkpoints={"BO_PCA_q4_half_test": 2, "BO_PCA_q4_test": 4},surrogate="pca", batch_size=4, n_init=24)),
 }
 
 #
@@ -164,11 +183,21 @@ def run_single(method_name, index, noise, seed):
     # Run the solver with a try-except so that if it fails, we can still record the error and continue with the next sample
     try:
         start_time = time.perf_counter()
-        theta_hat = np.asarray(method_solver.solve(noisy_obs, counting_model, seed= 1_000_000*seed + index, sigma=sigma))  # run the solver with different noise seed for each sample
+        result = method_solver.solve(noisy_obs, counting_model, seed= 1_000_000*seed + index, sigma=sigma)  # run the solver with different noise seed for each sample
         end_time = time.perf_counter()
-        row["solver_time"] = float(end_time - start_time)
-        row["solver_calls"] = counting_model.n_calls
-        row.update(evaluate_estimation(theta_hat, true, clean_obs, noisy_obs, raw_model, sigma))  # evaluate the estimation and add to the row
+
+        # BO methods uses checkpoints and returns a dict of results
+        if not isinstance(result, dict):
+            result = {method_name: (result, end_time - start_time, counting_model.n_calls)}
+
+        # Make rows per checkpoint in case of BO
+        rows = []
+        for label, (theta_hat, solver_time, solver_calls) in result.items():
+            checkpoint_row = {**row, "method": label, "solver_time": float(solver_time), "solver_calls": solver_calls}
+            checkpoint_row.update(evaluate_estimation(np.asarray(theta_hat), true, clean_obs, noisy_obs, raw_model, sigma)) # evaluate the estimation and add to the row
+            rows.append(checkpoint_row)
+        return rows
+    
     except Exception as exc:
         print(f"Run crashed: method={method_name} sample={index} seed={seed}: {exc!r}")
         # Use the same keys so the CSV columns stay aligned and add a NaN in case of error.
@@ -178,7 +207,7 @@ def run_single(method_name, index, noise, seed):
                     + [f"theta_hat_{i}" for i in range(S * D)])
         row.update({k: np.nan for k in nan_keys})
 
-    return row
+    return [row]
 
 #
 "RUN THE BENCHMARK SWEEP"
@@ -191,7 +220,7 @@ def run_benchmark(methods, n_samples, n_seeds, noise, jobs, csv_path):
         done = set(map(tuple, old[KEY_COLS].itertuples(index=False, name=None)))
 
     # Collect the configurations that need to be run
-    todo = [(m, nz, i, s) for m in methods for nz in noise for i in range(n_samples) for s in range(n_seeds)
+    todo = [(m, nz, i, s) for m in methods for nz in noise for s in range(n_seeds) for i in range(n_samples)
             if (m, nz, i, s) not in done]
     print(f"{len(todo)} runs to do, {len(done)} already done, {jobs} workers")
 
@@ -199,8 +228,9 @@ def run_benchmark(methods, n_samples, n_seeds, noise, jobs, csv_path):
     gen = Parallel(n_jobs=jobs, backend="loky",inner_max_num_threads=1, return_as="generator_unordered")(
         delayed(run_single)(m, i, nz, s) for m, nz, i, s in todo)
     # Save the results to the CSV file as they come in
-    for k, row in enumerate(gen, 1):
-        pd.DataFrame([row]).to_csv(csv_path, mode="a", index=False,header=not csv_path.exists())
+    for k, rows in enumerate(gen, 1):
+        row = rows[-1] # take the last checkpoint row for printing, but save all rows to CSV
+        pd.DataFrame(rows).to_csv(csv_path, mode="a", index=False,header=not csv_path.exists())
         print(f"[{k}/{len(todo)}] method={row['method']} sample={row['sample']} "
               f"noise={row['noise']:.3f} seed={row['seed']} "
               f"solver_calls={row.get('solver_calls', 'N/A')} "
